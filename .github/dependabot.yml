@@ -51,18 +51,18 @@ updates:
           - minor
           - patch
 
-  # The two RUNTIME base images (eclipse-temurin, nginx/nginx-unprivileged)
-  # are pinned by digest in the Dockerfiles (nginx next to its full version
-  # tag, the JRE next to its channel tag), so a base update arrives here as
-  # a PR: a new patch release, or a rebuild of the same version for
-  # OS-package fixes (the digest moves, the tag may not). With a
-  # floating tag the same update rode along unseen with whatever build came
-  # next — and nothing said that a build was worth deploying for it. The
-  # backend's BUILD stage is pinned the same way (eclipse-temurin 21-jdk; its
-  # Maven comes from the wrapper, which the maven ecosystem above covers).
-  # The frontend's build image (node) floats within its major: it is not
-  # part of what runs. Which channel is a decision made by hand; the ignore
-  # rules below keep Dependabot from proposing a move.
+  # All four base images (runtime: eclipse-temurin JRE, nginx/nginx-unprivileged;
+  # build: eclipse-temurin JDK, node) are pinned in the Dockerfiles by full
+  # version tag AND digest, so a base update arrives here as a PR: a new
+  # patch release (the tag moves, and the PR title names both versions), or
+  # a rebuild of the same version for OS-package fixes (only the digest
+  # moves). With a floating tag the same update rode along unseen with
+  # whatever build came next — and nothing said that a build was worth
+  # deploying for it. The backend build stage's Maven comes from the wrapper,
+  # which the maven ecosystem above covers. Which channel (Java major, node
+  # major, nginx stable line, the Ubuntu release in the temurin tags) is a
+  # decision made by hand; the ignore rules below keep Dependabot from
+  # proposing a move where it could.
   - package-ecosystem: docker
     directories:
       - /backend
@@ -72,11 +72,17 @@ updates:
       day: friday
       time: "19:00"
       timezone: Europe/Vienna
+    # 1 day, not the 3 of the other ecosystems: whole days are the only
+    # unit, nginx and node publish security releases on Wednesday evening
+    # (UTC), and those are two days and minutes old at this run — 3 days
+    # misses them every time, 2 is decided by minutes. The clock is the
+    # tag's last push, and a pin can go unproposed for weeks without any
+    # sign here: .github/MAINTENANCE.md, "Docker cooldown".
     cooldown:
-      default-days: 3
+      default-days: 1
     ignore:
       # temurin majors = Java version decisions (ADR-worthy), kept in sync
-      # between both FROM lines of backend/Dockerfile (21-jdk, 21-jre),
+      # between both FROM lines of backend/Dockerfile (-jdk-, -jre-),
       # pom.xml <java.version> and setup-java in CI
       - dependency-name: eclipse-temurin
         update-types:

@@ -1,5 +1,12 @@
 # Build stage
-FROM node:26-alpine AS build
+#
+# Pinned by full version AND digest, like the runtime base below: node does
+# not end up in the served image, but it runs `npm ci` and the build, so what
+# it is decides what the bundle is. With a floating `26-alpine` every build
+# took whatever had been pushed, at any age; now a new node, or a rebuild of
+# the same version, arrives as a Dependabot PR after the cooldown. The major
+# is a decision made by hand (.github/dependabot.yml).
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -24,7 +31,7 @@ RUN npm run build
 # architecture's manifest — CI builds amd64 + arm64. To check or move it by
 # hand: `docker buildx imagetools inspect nginx/nginx-unprivileged:<tag>`,
 # top-level "Digest:" line. Channel policy: .github/dependabot.yml.
-FROM nginx/nginx-unprivileged:1.30.8-alpine-slim@sha256:bb9e3d088ffe714630d4b7bc8f76dd27dd905b24c4436819069555db5fd81e00
+FROM nginx/nginx-unprivileged:1.30.9-alpine-slim@sha256:169b069632fc542f6cee7a4bc7df2c50c27364faa26df14a0fbff44ea2092607
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Nothing else validates nginx.conf before a pod tries to start with it:
 # fail the image build instead.
