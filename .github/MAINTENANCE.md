@@ -34,12 +34,13 @@ Repo-settings toggles, verified 2026-09-06:
   and bump straight to latest, i.e. they systematically break the 3-day
   guard even when no bump to latest is needed. Keep them off.
 - **Docker base images never get alerts** (not in the dependency graph).
-  The two runtime bases and the backend's build base (`21-jdk`) are pinned
-  by digest since 2026-11-15 (ADR-0010), so their updates come as
-  version-update PRs instead, on the Friday run.
+  The two runtime bases and the backend's build base (the JDK) are pinned
+  by digest since 2026-11-15 (ADR-0010), the frontend's build base (node)
+  since 2026-12-11, so their updates come as version-update PRs instead, on
+  the Friday run.
   For a critical nginx/temurin advisory don't wait for that — bump by hand:
-  the index digest from `docker buildx imagetools inspect <image>:<tag>`
-  (top-level "Digest:"), plus the new tag for nginx.
+  the new tag, and the index digest from `docker buildx imagetools inspect
+  <image>:<tag>` (top-level "Digest:").
 
 ## Review traps for bump PRs
 
@@ -52,14 +53,14 @@ Repo-settings toggles, verified 2026-09-06:
 - **A runtime base-image bump is the one bump whose image is worth
   deploying for its own sake.** npm dev-dependency rounds mostly change what
   CI runs, not what is served; a new nginx or JRE changes what runs in the
-  cluster. The merge builds exactly one image, backend or frontend. Its base
-  is the intended difference, not necessarily the only one for the
-  frontend: its build image (`node:26-alpine`) floats, so the same build may
-  pick up a newer node. The backend's build JDK is pinned and its Maven
-  comes from the wrapper, so a backend base bump changes nothing else that
-  matters (the build stage's `unzip` comes unpinned from the Ubuntu
-  archive; it only unpacks Maven). A bump of `21-jdk` alone changes what
-  compiles the jar, not what runs.
+  cluster. The merge builds exactly one image, backend or frontend, and
+  its base is the only difference that matters: the build images are
+  pinned too (node since 2026-12-11; until then it floated as
+  `node:26-alpine`, and the same build could pick up a newer node), and
+  Maven comes from the wrapper. (The backend build stage's `unzip` comes
+  unpinned from the Ubuntu archive; it only unpacks Maven.) A bump of a
+  build image alone — the JDK line, node — changes what builds the jar or
+  the bundle, not what runs.
 - **Pinned base images: a digest-move PR says nothing about what moved.**
   Its title names two short digests and no version ("Bump eclipse-temurin
   from `0a3f329` to `db5cc63`"), also for nginx when the same tag was
@@ -71,10 +72,10 @@ Repo-settings toggles, verified 2026-09-06:
     identical; only the `windows/amd64` entries had been rebuilt. An index
     digest moves when any platform in it does.
   - The nginx PR was a rebuild of the same `1.30.6` tag. The fixed
-    `1.30.7` image was two days old and did not get proposed: the 3-day
-    cooldown does hold back a new tag. Whether it applies to a digest-only
-    move is still unverified (there is no release date to count from), so
-    don't read "the PR exists" as "it is three days old".
+    `1.30.7` image was two days old and did not get proposed: the cooldown
+    (3 days then) held the new tag back, and Dependabot fell back to the
+    tag it could propose. The same on 2026-12-11 with `1.30.9` (PR #94).
+    How the cooldown counts: "Docker cooldown" below.
   - The fixed Temurin build reached the tag platform by platform within
     hours (amd64 first; the index digest changed twice in one evening
     while arm64 still was the old manifest). A pin taken during such a
@@ -95,8 +96,9 @@ Repo-settings toggles, verified 2026-09-06:
 
   If the PR is not the update that is wanted, bump by hand (see "Docker
   base images never get alerts" above) and let Dependabot close its PR.
-  A PR that changes the tag's shape or drops the `-jre` suffix: close it
-  and bump by hand. Only the `21-jre` line changes what runs.
+  A PR that changes the tag's shape or drops part of its suffix (`-jre`,
+  `-resolute`, `-alpine-slim`): close it and bump by hand. In
+  `backend/Dockerfile` only the `-jre-` line changes what runs.
 - **A Maven wrapper bump is two lines, and Dependabot's version of it is
   not mergeable as is: it also rewrites `mvnw.cmd`.**
   `backend/.mvn/wrapper/maven-wrapper.properties`
@@ -156,6 +158,76 @@ Repo-settings toggles, verified 2026-09-06:
     the Dependabot branch, merge the rest, and let a later weekly run bump
     the pair. After such a push, don't comment `@dependabot rebase` or
     `recreate` on that PR: it would drop the commit.
+
+## Docker cooldown: what it counts, and how a pin starves
+
+Read from Dependabot's source (`dependabot-core`,
+`docker/lib/dependabot/docker/update_checker.rb`) on 2026-12-11 and matched
+against the job logs of three Friday runs. It is behaviour of a tool that
+changes; when a PR is missing, read the log again (below) before trusting
+this section.
+
+- **The clock is the tag's last push** on Docker Hub (`tag_last_pushed`),
+  not the image's build date and not the software's release date. Every
+  re-push of a tag restarts it, whatever the push changed.
+- **A newer tag inside the cooldown is skipped, and the next older tag is
+  tried.** That is the only fallback: to an older tag, never to an older
+  digest of the same tag. A registry keeps one digest per tag.
+- **A digest-only move** (same tag, rebuilt) is held back by the same clock
+  on that one tag. If the tag is pushed again before the cooldown is over,
+  the earlier build is never proposed.
+- **So a pin starves when its tag is pushed more often than cooldown plus
+  the time to the next run allow**, or regularly in the days before the
+  run. Seen with `eclipse-temurin:21-jre`: the tag got a fixed arm64 JRE on
+  2026-12-02, was pushed again within three days before the runs of 12-04
+  and 12-11 (the second time only its Windows images had changed), and both
+  runs skipped it. The pin stayed at the build of 11-20.
+- **Nothing reports this.** No PR, no alert; the run is green. The only
+  trace is a line in the job log: `gh run list` shows the runs ("docker in
+  /backend, /frontend - Update #…"), and `gh run view <id> --log | grep -E
+  "Skipping tag|Latest version is|No update needed"` the decisions.
+  "Skipping tag <the pinned tag> due to cooldown period" two runs in a row
+  is a starving pin: bump by hand.
+
+What the config does about it (2026-12-11):
+
+- **Full version tags everywhere.** A more specific tag is pushed less
+  often than a channel tag, and there are older ones to fall back to
+  (`1.30.8` while `1.30.9` cools down). The pin also says which version
+  runs, so a PR title names versions and "is this current" is a look at the
+  registry's tag list. It does not make starving visible, and it does not
+  rule it out: a version tag is rebuilt and pushed again too, as long as it
+  is the newest of its line. That the tags chosen here would not have
+  starved in the weeks looked at is an observation about those weeks.
+- **`-resolute` for Temurin.** `21-jre` and `21.0.13.1_2-jre` are the same
+  index, Windows images included, pushed in the same minute.
+  `21.0.13.1_2-jre-resolute` is the Linux-only index with the same Linux
+  images, and was last pushed nine days before the run that skipped the
+  other two. The price is that the Ubuntu release is part of the pin:
+  - Dependabot never proposes another suffix. Moving to the next Ubuntu
+    release is done by hand, on both `FROM` lines of `backend/Dockerfile`
+    in one change.
+  - When the image's maintainers stop building for an Ubuntu release, its
+    tags stop moving — which looks exactly like "nothing new". Ubuntu
+    26.04 ("resolute") is an LTS, supported into 2031, but the images may
+    move on earlier. Check when the next LTS (28.04) appears among the
+    tags, and whenever a new Java patch release is announced without a
+    PR following within two runs.
+  - The Java version in the tag is compound (`21.0.13.1_2`: version, then
+    build after the underscore; an out-of-band release has one number
+    more). Dependabot's source handles both forms; a PR for it has not
+    been seen yet. The first one is due with the next quarterly Java
+    release — if that run proposes nothing, bump by hand and note it here.
+- **`default-days: 1` for docker.** Whole days are the only unit. nginx
+  stable and node have published security releases on Wednesday evening
+  UTC (nginx 1.30.7 on 2026-11-18 17:37, 1.30.9 on 12-09 17:52; node
+  26.15.0 on 12-09 20:05); the Friday run at 18:03 UTC finds them two days
+  and some minutes old. Three days misses them every time, two is decided
+  by minutes. One day still holds back anything pushed since Thursday
+  evening, for one week if the tag then rests. The reasoning for accepting
+  one day: these are images with many users, where a bad push is noticed
+  within hours, and they are pinned by digest, so nothing arrives outside
+  a PR that gets read.
 
 ## Merging several bump PRs in one round
 

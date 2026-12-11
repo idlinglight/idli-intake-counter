@@ -1,6 +1,6 @@
 # ADR-0010: Containers run restricted, on pinned runtime base images
 
-Status: accepted, 2026-11-15
+Status: accepted, 2026-11-15; amended 2026-12-11
 
 ## Context
 
@@ -82,3 +82,36 @@ other request: 8640 lines a day, per pod, saying nothing.
 - The hardening bounds what a compromised container can do next. It does
   nothing about how one gets compromised, and nothing about what the app's
   own credentials — the database login — allow.
+
+## Amendment (2026-12-11): full version tags, also for Java and node
+
+Decision 4 kept the JRE and JDK on a channel tag (`21-jre`, `21-jdk`) so
+that no update would depend on a bot parsing Java's compound version tags,
+and left the node build image floating.
+
+The channel tag turned out to be the weaker choice. Dependabot's cooldown
+counts from the last push of the tag, and it can fall back only to an older
+tag, never to an older build of the same one. `21-jre` was pushed often
+enough, also for rebuilds of Windows images this project does not use, that
+two weekly runs in a row skipped it — silently, while the tag carried a
+newer JRE than the pin.
+
+So all four base images are now pinned by full version tag and digest:
+
+- JRE and JDK as `21.0.13.1_2-jre-resolute` / `-jdk-resolute`: the
+  Linux-only index, pushed less often. This accepts what decision 4
+  avoided, the dependency on compound-tag parsing, and adds one: the Ubuntu
+  release is part of the pin and moves by hand.
+- node as `26.15.0-alpine`. It is not part of what runs, but it builds what
+  is served; floating, it was the one base image for which no cooldown and
+  no review applied at all.
+- The docker cooldown goes from three days to one, because security
+  releases of nginx and node have been two days old at the weekly run.
+
+A full version tag makes starving less likely and a stale pin easier to
+recognise. It does not make starving impossible or visible.
+`.github/MAINTENANCE.md` ("Docker cooldown") has the mechanics, the
+evidence and what to check when.
+
+The last sentence of decision 4 and the Consequence that mentions a
+floating node build image no longer apply.
