@@ -24,7 +24,7 @@ RUN npm run build
 # architecture's manifest — CI builds amd64 + arm64. To check or move it by
 # hand: `docker buildx imagetools inspect nginx/nginx-unprivileged:<tag>`,
 # top-level "Digest:" line. Channel policy: .github/dependabot.yml.
-FROM nginx/nginx-unprivileged:1.30.8-alpine-slim@sha256:bb9e3d088ffe714630d4b7bc8f76dd27dd905b24c4436819069555db5fd81e00
+FROM nginx/nginx-unprivileged:1.30.8-alpine-slim@sha256:b0e2380aaf8e6e64528e8e3bd2ca580c358b510388395d65aead739a0eb56b7b
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Nothing else validates nginx.conf before a pod tries to start with it:
 # fail the image build instead.
