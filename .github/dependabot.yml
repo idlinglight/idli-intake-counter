@@ -25,13 +25,10 @@ updates:
           - minor
           - patch
     ignore:
-      # vue-tsc can't type-check under TS 7.0 (the native/tsgo port);
-      # Vue language-tools support expected around TS 7.1 —
-      # https://github.com/vuejs/language-tools/issues/5381
-      # Range (not the whole major) so 7.1 DOES get proposed when it ships.
-      # Still current as of 2026-07-31 (latest = 7.0.2, 7.1 dev-only).
+      # vue-tsc 3 and typescript-eslint 8 need TS 6; what ends this:
+      # .github/MAINTENANCE.md, "TypeScript 7"
       - dependency-name: typescript
-        versions: ["7.0.x"]
+        versions: ["7.x"]
 
   - package-ecosystem: maven
     directory: /backend

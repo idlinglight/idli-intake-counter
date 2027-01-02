@@ -15,9 +15,15 @@ Repo-settings toggles, verified 2026-09-06:
   version updates never fix (Dependabot can't refresh in-range transitives
   for npm — a version-bump PR never drags a fix along). An alert = likely
   manual `npm update <transitive>` (see PR #19, #30).
-  - Alerts show up when a merge changes a lockfile (GitHub re-scans the
-    dependency graph), not when the advisory is published (seen 2026-10-02,
-    10-10, 11-07).
+  - An alert can show up at any time: seconds after a merge that changed a
+    lockfile, or days after the advisory with no merge in between. "0 open"
+    is therefore no statement about the lockfile; `npm audit` in `frontend/`
+    is, and it also lists what has no alert yet.
+  - When the flagged package is pinned exactly by its parent, `npm update
+    <package>` changes nothing. Look for a newer in-range version of the
+    parent that moved the pin, and update that (`npm update <parent>
+    --package-lock-only`; 2027-01-02: `js-yaml` through
+    `@redocly/openapi-core`).
   - If no fixed version fits every parent's range, `npm update` can't help
     (2026-11-07: the minimatch fix exists only in 11.x, while all parents
     pin 10.x), and an `overrides` entry would force an untested major on
@@ -134,6 +140,16 @@ Repo-settings toggles, verified 2026-09-06:
     afterwards: it would drop the commit. PR CI does not build the image,
     and the image build downloads Maven through the wrapper too, so add
     the `build-image/` pretest from the first trap.
+- **Maven cooldown counts from the upload to Maven Central, not from the
+  release.** Dependabot takes the `Last-Modified` of the version's `.pom`
+  (a `HEAD` request in the job log). Apache projects upload, vote for
+  about three days, and only then release, so such a version passes the
+  3-day cooldown at the moment it becomes public: the Maven wrapper 3.4.1
+  was proposed 2027-01-01 (PR #111) 2.5 hours after its release, with files
+  dated 12-29. For an `org.apache.*` bump compare with the release date
+  (the project's GitHub release, or `<lastUpdated>` in the artifact's
+  `maven-metadata.xml`) and leave it out of the round if it is younger
+  than three days.
 - **springdoc majors track Spring Boot majors** — a springdoc major PR only
   makes sense together with the matching Boot line.
 - **Boot minors/majors can relocate classes/packages** (seen live: 4.1 moved
@@ -188,6 +204,13 @@ this section.
   "Skipping tag|Latest version is|No update needed"` the decisions.
   "Skipping tag <the pinned tag> due to cooldown period" two runs in a row
   is a starving pin: bump by hand.
+- **A closed digest PR can stand in the way of the next one for the same
+  tag.** Seen 2027-01-01: the nginx tag had been rebuilt, and the run logged
+  "Pull request #100 already exists for nginx/nginx-unprivileged with
+  latest version 1.30.9-alpine-slim" about a PR closed ten days earlier,
+  and proposed nothing. Add `already exists` to the grep above; when it
+  names a closed PR, compare the pinned digest with `docker buildx
+  imagetools inspect <image>:<tag>` and bump by hand.
 
 What the config does about it (2026-12-11):
 
@@ -251,6 +274,29 @@ merges decides which image tags the round ends with.
   - The rebase writes a new lockfile and changes the head SHA. Compare its
     package changes with the ones already reviewed before merging.
   - Not on a PR that carries a pushed commit: see the lockstep trap above.
+
+## TypeScript 7
+
+`dependabot.yml` ignores `typescript` 7.x (the whole major since
+2027-01-02, `7.0.x` before). Two tools here run on the TypeScript 6
+JavaScript API, which TS 7 (the native port) does not have:
+
+- `typescript-eslint` 8 stops the lint step with "typescript-eslint does
+  not support TS 7.0" (PR #110, TS 7.1.2, closed unmerged).
+- `vue-tsc` 3 will not get TS 7 support. Its successor is
+  `@vue/content-mapper`, with which TS 7's own `tsc` checks `.vue` files
+  (https://github.com/vuejs/language-tools/issues/5381, closing comments);
+  it was an alpha on 2027-01-01.
+
+`vite build` does not use `typescript`, so only lint and type-check notice.
+
+Look again when both exist as stable releases: Vue language-tools 4.0
+(`npm view @vue/content-mapper dist-tags`: a `latest` without `-alpha`)
+and a `typescript-eslint` that
+names TS 7 in its `typescript` peer range (`npm view typescript-eslint
+peerDependencies`). Nothing in Dependabot announces that moment. The move
+is then one PR: the `type-check` script, the dev dependencies, the TS 7
+bump, and the ignore rule goes.
 
 ## Tool versions in workflow inputs
 
